@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+
+# Функция для вывода справки
+usage() {
+    echo "Использование: $0 [--dir dir_path] dir_path"
+    echo "  --dir dir_path    Путь к каталогу для анализа"
+    echo ""
+    echo "Или позиционный аргумент:"
+    echo "  $0 dir_path"
+    exit 1
+}
+
+# Переменная для хранения пути к каталогу
+dir_path=""
+
+# Парсинг аргументов
+if [[ $# -eq 0 ]]
+then
+    echo "Ошибка: требуется указать путь к каталогу"
+    usage
+fi
+
+# Проверяем, используется ли именованный аргумент
+if [[ "$1" == "--dir" ]]
+then
+    # Именованный аргумент
+    if [[ -z "$2" ]]
+    then
+        echo "Ошибка: --dir требует значение"
+        usage
+    fi
+    dir_path="$2"
+else
+    # Позиционный аргумент
+    dir_path="$1"
+fi
+
+# Проверка существования каталога
+if [[ ! -d "$dir_path" ]]
+then
+    echo "Ошибка: '$dir_path' не является каталогом или не существует"
+    exit 1
+fi
+
+# Функция для извлечения суффикса из имени файла
+get_suffix() {
+    local filename="$1"
+    local basename_file
+    
+    # Получаем только имя файла без пути
+    basename_file=$(basename "$filename")
+    
+    # Если файл начинается с точки, пропускаем первую точку
+    if [[ "$basename_file" =~ ^\. ]]
+    then
+        # Убираем первую точку
+        basename_file="${basename_file#.}"
+        # Если после удаления первой точки ничего не осталось, нет суффикса
+        if [[ -z "$basename_file" ]]
+        then
+            echo ""
+            return 0
+        fi
+    fi
+    
+    # Находим последнюю точку
+    if [[ "$basename_file" =~ \. ]]
+    then
+        # Извлекаем все после последней точки, включая саму точку
+        local suffix=".${basename_file##*.}"
+        echo "$suffix"
+    else
+        # Нет точки в имени (кроме возможной первой), нет суффикса
+        echo ""
+    fi
+}
+
+# Получаем абсолютный путь к каталогу
+abs_dir_path=$(cd "$dir_path" && pwd)
+
+# Ассоциативный массив для подсчета файлов по суффиксам
+declare -A suffix_count
+
+# Рекурсивный поиск всех регулярных файлов
+while IFS= read -r -d '' file
+do
+    # Получаем суффикс файла
+    suffix=$(get_suffix "$file")
+    
+    # Если суффикс пустой, используем ключ "no suffix"
+    if [[ -z "$suffix" ]]
+    then
+        suffix="no suffix"
+    fi
+    
+    # Увеличиваем счетчик для данного суффикса
+    if [[ -z "${suffix_count[$suffix]}" ]]
+    then
+        suffix_count[$suffix]=1
+    else
+        suffix_count[$suffix]=$((suffix_count[$suffix] + 1))
+    fi
+done < <(find "$abs_dir_path" -type f -print0)
+
+# Проверка наличия файлов
+if [[ ${#suffix_count[@]} -eq 0 ]]
+then
+    echo "В каталоге '$abs_dir_path' не найдено регулярных файлов"
+    exit 0
+fi
+
+# Создаем временный файл для сортировки
+temp_file=$(mktemp)
+trap "rm -f '$temp_file'" EXIT
+
+# Записываем данные в временный файл для сортировки
+for suffix in "${!suffix_count[@]}"
+do
+    echo "${suffix_count[$suffix]} ${suffix}" >> "$temp_file"
+done
+
+# Сортируем по количеству в убывающем порядке и выводим
+sort -rn "$temp_file" | while read -r count suffix
+do
+    echo "${suffix}: ${count}"
+done
+

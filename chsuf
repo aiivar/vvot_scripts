@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+
+# Функция для вывода справки
+usage() {
+    echo "Использование: $0 [--dir dir_path] [--old old_suffix] [--new new_suffix] dir_path old_suffix new_suffix"
+    echo "  --dir dir_path    Путь к каталогу для поиска файлов"
+    echo "  --old old_suffix  Старый суффикс файла (начинается с точки)"
+    echo "  --new new_suffix  Новый суффикс файла (начинается с точки)"
+    echo ""
+    echo "Или позиционные аргументы:"
+    echo "  $0 dir_path old_suffix new_suffix"
+    exit 1
+}
+
+# Переменные для хранения параметров
+dir_path=""
+old_suffix=""
+new_suffix=""
+
+# Парсинг аргументов
+if [[ $# -eq 0 ]]
+then
+    usage
+fi
+
+# Проверяем, используются ли именованные аргументы
+if [[ "$1" == "--dir" ]] || [[ "$1" == "--old" ]] || [[ "$1" == "--new" ]]
+then
+    # Именованные аргументы
+    while [[ $# -gt 0 ]]
+    do
+        case "$1" in
+            --dir)
+                if [[ -z "$2" ]]
+                then
+                    echo "Ошибка: --dir требует значение"
+                    usage
+                fi
+                dir_path="$2"
+                shift 2
+                ;;
+            --old)
+                if [[ -z "$2" ]]
+                then
+                    echo "Ошибка: --old требует значение"
+                    usage
+                fi
+                old_suffix="$2"
+                shift 2
+                ;;
+            --new)
+                if [[ -z "$2" ]]
+                then
+                    echo "Ошибка: --new требует значение"
+                    usage
+                fi
+                new_suffix="$2"
+                shift 2
+                ;;
+            *)
+                echo "Ошибка: неожиданный аргумент '$1'"
+                usage
+                ;;
+        esac
+    done
+else
+    # Позиционные аргументы
+    if [[ $# -lt 3 ]]
+    then
+        echo "Ошибка: требуется 3 аргумента (dir_path old_suffix new_suffix)"
+        usage
+    fi
+    dir_path="$1"
+    old_suffix="$2"
+    new_suffix="$3"
+fi
+
+# Проверка обязательных параметров
+if [[ -z "$dir_path" ]] || [[ -z "$old_suffix" ]] || [[ -z "$new_suffix" ]]
+then
+    echo "Ошибка: все параметры обязательны"
+    usage
+fi
+
+# Проверка существования каталога
+if [[ ! -d "$dir_path" ]]
+then
+    echo "Ошибка: '$dir_path' не является каталогом или не существует"
+    exit 1
+fi
+
+# Функция для проверки формата суффикса
+validate_suffix() {
+    local suffix="$1"
+    local suffix_name="$2"
+    
+    # Суффикс должен начинаться с точки
+    if [[ ! "$suffix" =~ ^\. ]]
+    then
+        echo "Ошибка: $suffix_name должен начинаться с символа '.' (точка)"
+        return 1
+    fi
+    
+    # Суффикс не должен содержать точек после первой (кроме самой первой)
+    # Проверяем, что после первой точки нет других точек
+    local after_first_dot="${suffix#.}"
+    if [[ "$after_first_dot" =~ \. ]]
+    then
+        echo "Ошибка: $suffix_name не должен содержать символов '.' (точка) после первой точки"
+        return 1
+    fi
+    
+    return 0
+}
+
+# Проверка формата суффиксов
+if ! validate_suffix "$old_suffix" "Старый суффикс"
+then
+    exit 1
+fi
+
+if ! validate_suffix "$new_suffix" "Новый суффикс"
+then
+    exit 1
+fi
+
+# Функция для извлечения суффикса из имени файла
+get_suffix() {
+    local filename="$1"
+    local basename_file
+    
+    # Получаем только имя файла без пути
+    basename_file=$(basename "$filename")
+    
+    # Если файл начинается с точки, пропускаем первую точку
+    if [[ "$basename_file" =~ ^\. ]]
+    then
+        # Убираем первую точку
+        basename_file="${basename_file#.}"
+        # Если после удаления первой точки ничего не осталось, нет суффикса
+        if [[ -z "$basename_file" ]]
+        then
+            echo ""
+            return 0
+        fi
+    fi
+    
+    # Находим последнюю точку
+    if [[ "$basename_file" =~ \. ]]
+    then
+        # Извлекаем все после последней точки, включая саму точку
+        local suffix=".${basename_file##*.}"
+        echo "$suffix"
+    else
+        # Нет точки в имени (кроме возможной первой), нет суффикса
+        echo ""
+    fi
+}
+
+# Функция для переименования файла
+rename_file() {
+    local file_path="$1"
+    local dir_name
+    local filename
+    local new_filename
+    local current_suffix
+    local new_file_path
+    
+    # Получаем директорию и имя файла
+    dir_name=$(dirname "$file_path")
+    filename=$(basename "$file_path")
+    
+    # Получаем текущий суффикс
+    current_suffix=$(get_suffix "$filename")
+    
+    # Проверяем, что суффикс совпадает со старым
+    if [[ "$current_suffix" != "$old_suffix" ]]
+    then
+        return 1
+    fi
+    
+    # Используем раскрытие параметров с заменой для замены суффикса
+    # Убираем старый суффикс и добавляем новый
+    new_filename="${filename%$old_suffix}$new_suffix"
+    
+    # Формируем новый путь
+    new_file_path="$dir_name/$new_filename"
+    
+    # Переименовываем файл
+    mv "$file_path" "$new_file_path"
+    
+    if [[ $? -eq 0 ]]
+    then
+        echo "Переименован: $file_path -> $new_file_path"
+        return 0
+    else
+        echo "Ошибка при переименовании: $file_path"
+        return 1
+    fi
+}
+
+# Получаем абсолютный путь к каталогу
+abs_dir_path=$(cd "$dir_path" && pwd)
+
+# Счетчик переименованных файлов
+declare -i renamed_count=0
+
+# Рекурсивный поиск всех регулярных файлов
+echo "Поиск файлов с суффиксом '$old_suffix' в каталоге '$abs_dir_path'..."
+echo ""
+
+while IFS= read -r -d '' file
+do
+    if rename_file "$file"
+    then
+        renamed_count+=1
+    fi
+done < <(find "$abs_dir_path" -type f -print0)
+
+echo ""
+echo "Переименовано файлов: $renamed_count"
+

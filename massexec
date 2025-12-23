@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+
+# Переменные для хранения параметров
+dir_path="."
+file_mask="*"
+max_processes=""
+command=""
+command_args=()
+
+# Функция для вывода справки
+usage() {
+    echo "Использование: $0 [--path dirpath] [--mask mask] [--number number] command"
+    echo "  --path dirpath   Каталог с файлами для обработки (по умолчанию: текущий каталог)"
+    echo "  --mask mask      Шаблон для файлов (по умолчанию: *)"
+    echo "  --number number  Максимальное количество параллельных процессов (по умолчанию: количество ядер CPU)"
+    echo "  command          Команда для обработки файлов"
+    exit 1
+}
+
+# Парсинг аргументов командной строки
+while [[ $# -gt 0 ]]
+do
+    case "$1" in
+        --path)
+            if [[ -z "$2" ]]
+            then
+                echo "Ошибка: --path требует значение"
+                usage
+            fi
+            dir_path="$2"
+            shift 2
+            ;;
+        --mask)
+            if [[ -z "$2" ]]
+            then
+                echo "Ошибка: --mask требует значение"
+                usage
+            fi
+            file_mask="$2"
+            shift 2
+            ;;
+        --number)
+            if [[ -z "$2" ]]
+            then
+                echo "Ошибка: --number требует значение"
+                usage
+            fi
+            max_processes="$2"
+            shift 2
+            ;;
+        *)
+            if [[ -z "$command" ]]
+            then
+                command="$1"
+                shift
+                command_args=("$@")
+                break
+            else
+                echo "Ошибка: неожиданный аргумент '$1'"
+                usage
+            fi
+            ;;
+    esac
+done
+
+# Проверка обязательного параметра command
+if [[ -z "$command" ]]
+then
+    echo "Ошибка: не указана команда для обработки файлов"
+    usage
+fi
+
+# Проверка существования каталога
+if [[ ! -d "$dir_path" ]]
+then
+    echo "Ошибка: каталог '$dir_path' не существует"
+    exit 1
+fi
+
+# Проверка длины маски
+if [[ ${#file_mask} -eq 0 ]]
+then
+    echo "Ошибка: длина строки mask должна быть больше нуля"
+    exit 1
+fi
+
+# Определение количества параллельных процессов
+if [[ -z "$max_processes" ]]
+then
+    # Получаем количество ядер CPU
+    echo "[DEBUG] Определение количества ядер процессора..." >&2
+    if command -v nproc >/dev/null 2>&1
+    then
+        max_processes=$(nproc)
+        echo "[DEBUG] Использован метод: nproc, результат: $max_processes" >&2
+    elif [[ -f /proc/cpuinfo ]]
+    then
+        max_processes=$(grep -c processor /proc/cpuinfo)
+        echo "[DEBUG] Использован метод: /proc/cpuinfo, результат: $max_processes" >&2
+    elif [[ "$(uname -s)" == "Darwin" ]]
+    then
+        max_processes=$(sysctl -n hw.ncpu 2>/dev/null)
+        if [[ -z "$max_processes" ]] || ! [[ "$max_processes" =~ ^[1-9][0-9]*$ ]]
+        then
+            echo "[DEBUG] sysctl hw.ncpu не сработал, пробуем hw.physicalcpu..." >&2
+            max_processes=$(sysctl -n hw.physicalcpu 2>/dev/null)
+        fi
+        if [[ -z "$max_processes" ]] || ! [[ "$max_processes" =~ ^[1-9][0-9]*$ ]]
+        then
+            echo "[DEBUG] Все методы для macOS не сработали, используем значение по умолчанию: 1" >&2
+            max_processes=1
+        else
+            echo "[DEBUG] Использован метод: sysctl (macOS), результат: $max_processes" >&2
+        fi
+    else
+        echo "[DEBUG] Все методы не сработали, используем значение по умолчанию: 1" >&2
+        max_processes=1
+    fi
+    echo "[DEBUG] Финальное значение max_processes: $max_processes" >&2
+fi
+
+# Проверка, что max_processes - положительное число
+if ! [[ "$max_processes" =~ ^[1-9][0-9]*$ ]]
+then
+    echo "Ошибка: --number должно быть целым числом больше нуля"
+    exit 1
+fi
+
+# Проверка существования и прав на выполнение команды
+if [[ ! -f "$command" ]] && ! command -v "$command" >/dev/null 2>&1
+then
+    echo "Ошибка: команда '$command' не найдена"
+    exit 1
+fi
+
+if [[ -f "$command" ]] && [[ ! -x "$command" ]]
+then
+    echo "Ошибка: файл '$command' не имеет права на выполнение"
+    exit 1
+fi
+
+# Получаем абсолютный путь к каталогу
+abs_dir_path=$(cd "$dir_path" && pwd)
+
+# Массив для хранения списка файлов
+declare -a files
+
+# Получаем список файлов, соответствующих маске
+shopt -s nullglob
+for file in "$abs_dir_path"/$file_mask
+do
+    # Проверяем, что это регулярный файл
+    if [[ -f "$file" ]] && [[ ! -L "$file" ]]
+    then
+        files+=("$file")
+    fi
+done
+shopt -u nullglob
+
+# Проверка наличия файлов для обработки
+if [[ ${#files[@]} -eq 0 ]]
+then
+    echo "Не найдено файлов для обработки в каталоге '$abs_dir_path' с маской '$file_mask'"
+    exit 0
+fi
+
+echo "Найдено файлов для обработки: ${#files[@]}"
+echo "Максимальное количество параллельных процессов: $max_processes"
+echo ""
+
+# Индекс текущего файла
+declare -i file_index=0
+# Массив для хранения PID запущенных процессов
+declare -a pids
+
+# Функция для запуска обработки следующего файла
+process_next_file() {
+    if [[ $file_index -lt ${#files[@]} ]]
+    then
+        local file="${files[$file_index]}"
+        echo "Обработка: $file"
+        "$command" "${command_args[@]}" "$file" &
+        local pid=$!
+        pids+=("$pid")
+        file_index+=1
+        return 0
+    fi
+    return 1
+}
+
+# Запускаем начальные процессы (не больше max_processes и не больше количества файлов)
+declare -i initial_count
+if [[ ${#files[@]} -lt $max_processes ]]
+then
+    initial_count=${#files[@]}
+else
+    initial_count=$max_processes
+fi
+
+for ((i=0; i<initial_count; i++))
+do
+    process_next_file
+done
+
+# Основной цикл обработки
+while [[ $file_index -lt ${#files[@]} ]] || [[ ${#pids[@]} -gt 0 ]]
+do
+    # Если есть свободные слоты и необработанные файлы, запускаем новые процессы
+    while [[ ${#pids[@]} -lt $max_processes ]] && [[ $file_index -lt ${#files[@]} ]]
+    do
+        process_next_file
+    done
+    
+    # Если есть работающие процессы, ждем завершения одного из них
+    if [[ ${#pids[@]} -gt 0 ]]
+    then
+        # Используем wait -n для ожидания завершения любого процесса
+        wait -n
+        
+        # Удаляем завершенные процессы из массива
+        declare -a new_pids=()
+        for pid in "${pids[@]}"
+        do
+            if kill -0 "$pid" 2>/dev/null
+            then
+                # Процесс еще работает
+                new_pids+=("$pid")
+            fi
+        done
+        pids=("${new_pids[@]}")
+    fi
+done
+
+# Ждем завершения всех оставшихся процессов
+for pid in "${pids[@]}"
+do
+    wait "$pid" 2>/dev/null
+done
+
+echo ""
+echo "Обработка всех файлов завершена"
+

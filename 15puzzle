@@ -1,0 +1,354 @@
+#!/usr/bin/env bash
+
+declare -i SIZE=4
+declare -i TOTAL_CELLS=16
+
+declare -a board
+
+declare -i empty_row
+declare -i empty_col
+
+# Счётчик ходов
+declare -i moves=0
+
+# Функция для поиска позиции пустой ячейки
+find_empty_cell() {
+    local i
+    local j
+    for ((i=0; i<SIZE; i++))
+    do
+        for ((j=0; j<SIZE; j++))
+        do
+            local idx=$((i * SIZE + j))
+            if [[ ${board[$idx]} -eq 0 ]]
+            then
+                empty_row=$i
+                empty_col=$j
+                return 0
+            fi
+        done
+    done
+    return 1
+}
+
+# Функция для инициализации игрового поля (решенная позиция)
+init_board() {
+    local i
+    for ((i=0; i<TOTAL_CELLS-1; i++))
+    do
+        board[$i]=$((i + 1))
+    done
+    board[$((TOTAL_CELLS-1))]=0
+    empty_row=$((SIZE - 1))
+    empty_col=$((SIZE - 1))
+}
+
+# Функция для перемешивания игрового поля (делаем много случайных валидных ходов)
+shuffle_board() {
+    local i
+    local j
+    local k
+    local temp
+    local directions=("up" "down" "left" "right")
+    local direction
+    local new_row
+    local new_col
+    local idx1
+    local idx2
+    
+    # Делаем много случайных валидных ходов для перемешивания
+    for ((k=0; k<1000; k++))
+    do
+        find_empty_cell
+        
+        # Собираем список возможных направлений
+        local possible_dirs=()
+        if [[ $empty_row -gt 0 ]]; then
+            possible_dirs+=("up")
+        fi
+        if [[ $empty_row -lt $((SIZE-1)) ]]; then
+            possible_dirs+=("down")
+        fi
+        if [[ $empty_col -gt 0 ]]; then
+            possible_dirs+=("left")
+        fi
+        if [[ $empty_col -lt $((SIZE-1)) ]]; then
+            possible_dirs+=("right")
+        fi
+        
+        # Выбираем случайное направление
+        if [[ ${#possible_dirs[@]} -gt 0 ]]
+        then
+            local dir_idx=$((RANDOM % ${#possible_dirs[@]}))
+            direction=${possible_dirs[$dir_idx]}
+            
+            # Определяем новую позицию
+            new_row=$empty_row
+            new_col=$empty_col
+            case "$direction" in
+                "up")
+                    new_row=$((empty_row - 1))
+                    ;;
+                "down")
+                    new_row=$((empty_row + 1))
+                    ;;
+                "left")
+                    new_col=$((empty_col - 1))
+                    ;;
+                "right")
+                    new_col=$((empty_col + 1))
+                    ;;
+            esac
+            
+            # Меняем местами
+            idx1=$((empty_row * SIZE + empty_col))
+            idx2=$((new_row * SIZE + new_col))
+            temp=${board[$idx1]}
+            board[$idx1]=${board[$idx2]}
+            board[$idx2]=$temp
+        fi
+    done
+    
+    # Обновляем позицию пустой ячейки
+    find_empty_cell
+}
+
+# Функция для отображения игрового поля
+display_board() {
+    local i
+    local j
+    local idx
+    local value
+    
+    echo "+-------------------+"
+    for ((i=0; i<SIZE; i++))
+    do
+        echo -n "| "
+        for ((j=0; j<SIZE; j++))
+        do
+            idx=$((i * SIZE + j))
+            value=${board[$idx]}
+            if [[ $value -eq 0 ]]
+            then
+                printf "%3s" " "
+            else
+                printf "%2d " "$value"
+            fi
+            if [[ $j -lt $((SIZE-1)) ]]
+            then
+                echo -n "| "
+            fi
+        done
+        echo "|"
+        if [[ $i -lt $((SIZE-1)) ]]
+        then
+            echo "|-------------------|"
+        fi
+    done
+    echo "+-------------------+"
+}
+
+# Функция для поиска позиции числа на поле
+find_number_position() {
+    local number=$1
+    local i
+    local j
+    local idx
+    
+    for ((i=0; i<SIZE; i++))
+    do
+        for ((j=0; j<SIZE; j++))
+        do
+            idx=$((i * SIZE + j))
+            if [[ ${board[$idx]} -eq $number ]]
+            then
+                echo "$i $j"
+                return 0
+            fi
+        done
+    done
+    return 1
+}
+
+# Функция для проверки, можно ли переместить число
+can_move() {
+    local number=$1
+    local pos
+    local row
+    local col
+    
+    pos=$(find_number_position "$number")
+    if [[ $? -ne 0 ]]
+    then
+        return 1
+    fi
+    
+    read row col <<< "$pos"
+    
+    # Находим позицию пустой ячейки
+    find_empty_cell
+    
+    # Проверяем, является ли число соседом пустой ячейки
+    local row_diff=$((row - empty_row))
+    local col_diff=$((col - empty_col))
+    
+    # Сосед по горизонтали или вертикали
+    if [[ ($row_diff -eq 0 && ($col_diff -eq 1 || $col_diff -eq -1)) || \
+          ($col_diff -eq 0 && ($row_diff -eq 1 || $row_diff -eq -1)) ]]
+    then
+        return 0
+    fi
+    
+    return 1
+}
+
+# Функция для получения списка возможных ходов
+get_possible_moves() {
+    local i
+    local j
+    local idx
+    local possible=()
+    
+    find_empty_cell
+    
+    # Проверяем все соседние ячейки
+    if [[ $empty_row -gt 0 ]]
+    then
+        idx=$(((empty_row - 1) * SIZE + empty_col))
+        possible+=(${board[$idx]})
+    fi
+    if [[ $empty_row -lt $((SIZE-1)) ]]
+    then
+        idx=$(((empty_row + 1) * SIZE + empty_col))
+        possible+=(${board[$idx]})
+    fi
+    if [[ $empty_col -gt 0 ]]
+    then
+        idx=$((empty_row * SIZE + (empty_col - 1)))
+        possible+=(${board[$idx]})
+    fi
+    if [[ $empty_col -lt $((SIZE-1)) ]]
+    then
+        idx=$((empty_row * SIZE + (empty_col + 1)))
+        possible+=(${board[$idx]})
+    fi
+    
+    echo "${possible[@]}"
+}
+
+# Функция для перемещения числа
+move_number() {
+    local number=$1
+    local pos
+    local row
+    local col
+    local idx1
+    local idx2
+    local temp
+    
+    # Находим позицию числа
+    pos=$(find_number_position "$number")
+    if [[ $? -ne 0 ]]
+    then
+        return 1
+    fi
+    
+    read row col <<< "$pos"
+    
+    # Находим позицию пустой ячейки
+    find_empty_cell
+    
+    # Меняем местами
+    idx1=$((row * SIZE + col))
+    idx2=$((empty_row * SIZE + empty_col))
+    temp=${board[$idx1]}
+    board[$idx1]=${board[$idx2]}
+    board[$idx2]=$temp
+    
+    return 0
+}
+
+# Функция для проверки победы
+check_win() {
+    local i
+    for ((i=0; i<TOTAL_CELLS-1; i++))
+    do
+        if [[ ${board[$i]} -ne $((i + 1)) ]]
+        then
+            return 1
+        fi
+    done
+    # Последняя ячейка должна быть пустой
+    if [[ ${board[$((TOTAL_CELLS-1))]} -ne 0 ]]
+    then
+        return 1
+    fi
+    return 0
+}
+
+# Основная программа
+main() {
+    init_board
+    
+    shuffle_board
+    
+    while :
+    do
+        echo "Ход № $((moves + 1))"
+        echo ""
+        
+        display_board
+        echo ""
+        
+        if check_win
+        then
+            echo "Вы собрали головоломку за $moves ходов."
+            echo ""
+            display_board
+            exit 0
+        fi
+        
+        read -p "Ваш ход (q - выход): " user_input
+        
+        if [[ "$user_input" == "q" || "$user_input" == "Q" ]]
+        then
+            exit 0
+        fi
+        
+        if ! [[ "$user_input" =~ ^[0-9]+$ ]]
+        then
+            echo "Неверный ход!"
+            echo "Введите число от 1 до 15 или 'q' для выхода."
+            echo ""
+            continue
+        fi
+        
+        local number=$((user_input))
+        
+        if [[ $number -lt 1 || $number -gt 15 ]]
+        then
+            echo "Неверный ход!"
+            echo "Введите число от 1 до 15 или 'q' для выхода."
+            echo ""
+            continue
+        fi
+        
+        if ! can_move "$number"
+        then
+            echo "Неверный ход!"
+            echo "Невозможно костяшку $number передвинуть на пустую ячейку."
+            local possible=($(get_possible_moves))
+            local possible_str=$(IFS=', '; echo "${possible[*]}")
+            echo "Можно выбрать: $possible_str"
+            echo ""
+            continue
+        fi
+        
+        move_number "$number"
+        ((moves++))
+        echo ""
+    done
+}
+
+main
+

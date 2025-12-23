@@ -1,0 +1,296 @@
+#!/usr/bin/env bash
+
+# Три стека (массивы)
+declare -a stack_a
+declare -a stack_b
+declare -a stack_c
+
+# Счётчик ходов
+declare -i move_number=0
+
+# Функция для инициализации стеков
+init_stacks() {
+    # Заполняем стек A числами от 8 до 1 (1 на вершине)
+    stack_a=(8 7 6 5 4 3 2 1)
+    # Стеки B и C пустые
+    stack_b=()
+    stack_c=()
+}
+
+# Функция для получения вершины стека (последний элемент)
+get_top() {
+    local stack_name="$1"
+    local -n stack_ref="stack_${stack_name}"
+    
+    if [[ ${#stack_ref[@]} -eq 0 ]]
+    then
+        return 1  # Стек пуст
+    else
+        echo "${stack_ref[-1]}"
+        return 0
+    fi
+}
+
+# Функция для удаления элемента с вершины стека
+pop_from_stack() {
+    local stack_name="$1"
+    local -n stack_ref="stack_${stack_name}"
+    
+    if [[ ${#stack_ref[@]} -eq 0 ]]
+    then
+        return 1  # Стек пуст
+    else
+        unset 'stack_ref[-1]'
+        return 0
+    fi
+}
+
+# Функция для добавления элемента на вершину стека
+push_to_stack() {
+    local stack_name="$1"
+    local value="$2"
+    local -n stack_ref="stack_${stack_name}"
+    
+    stack_ref+=("$value")
+    return 0
+}
+
+# Функция для отображения стеков
+display_stacks() {
+    local i
+    local max_height=8
+    local a_val
+    local b_val
+    local c_val
+    
+    # Выводим стеки сверху вниз (от вершины к основанию)
+    for ((i=max_height-1; i>=0; i--))
+    do
+        # Получаем значение на позиции i для каждого стека
+        if [[ $i -lt ${#stack_a[@]} ]]
+        then
+            a_val="${stack_a[$i]}"
+        else
+            a_val=""
+        fi
+        
+        if [[ $i -lt ${#stack_b[@]} ]]
+        then
+            b_val="${stack_b[$i]}"
+        else
+            b_val=""
+        fi
+        
+        if [[ $i -lt ${#stack_c[@]} ]]
+        then
+            c_val="${stack_c[$i]}"
+        else
+            c_val=""
+        fi
+        
+        # Форматируем вывод
+        if [[ -n "$a_val" ]]
+        then
+            printf "|%s|  " "$a_val"
+        else
+            printf "| |  "
+        fi
+        
+        if [[ -n "$b_val" ]]
+        then
+            printf "|%s|  " "$b_val"
+        else
+            printf "| |  "
+        fi
+        
+        if [[ -n "$c_val" ]]
+        then
+            printf "|%s|" "$c_val"
+        else
+            printf "| |"
+        fi
+        
+        echo ""
+    done
+    
+    echo "+-+  +-+  +-+"
+    echo " A    B    C"
+}
+
+# Функция для проверки валидности перемещения
+is_valid_move() {
+    local from_stack="$1"
+    local to_stack="$2"
+    
+    # Проверяем, что стеки существуют
+    if [[ ! "$from_stack" =~ ^[a-cA-C]$ ]] || [[ ! "$to_stack" =~ ^[a-cA-C]$ ]]
+    then
+        return 1
+    fi
+    
+    # Нормализуем имена стеков (в нижний регистр)
+    from_stack=$(echo "$from_stack" | tr '[:upper:]' '[:lower:]')
+    to_stack=$(echo "$to_stack" | tr '[:upper:]' '[:lower:]')
+    
+    # Нельзя перемещать из стека в тот же стек
+    if [[ "$from_stack" == "$to_stack" ]]
+    then
+        return 1
+    fi
+    
+    # Проверяем, что стек-отправитель не пуст
+    local from_top
+    from_top=$(get_top "$from_stack")
+    if [[ $? -ne 0 ]]
+    then
+        return 1  # Стек пуст
+    fi
+    
+    # Проверяем, что стек-получатель пуст или вершина больше
+    local to_top
+    to_top=$(get_top "$to_stack")
+    if [[ $? -eq 0 ]]
+    then
+        # Стек не пуст, проверяем правило
+        if [[ $from_top -ge $to_top ]]
+        then
+            return 1  # Нельзя положить большее на меньшее
+        fi
+    fi
+    
+    return 0  # Перемещение валидно
+}
+
+# Функция для выполнения перемещения
+make_move() {
+    local from_stack="$1"
+    local to_stack="$2"
+    
+    # Нормализуем имена стеков
+    from_stack=$(echo "$from_stack" | tr '[:upper:]' '[:lower:]')
+    to_stack=$(echo "$to_stack" | tr '[:upper:]' '[:lower:]')
+    
+    # Получаем значение с вершины стека-отправителя
+    local value
+    value=$(get_top "$from_stack")
+    
+    # Удаляем элемент с вершины стека-отправителя
+    pop_from_stack "$from_stack"
+    
+    # Добавляем элемент на вершину стека-получателя
+    push_to_stack "$to_stack" "$value"
+}
+
+# Функция для проверки победы
+check_win() {
+    local i
+    local win_sequence=(1 2 3 4 5 6 7 8)
+    
+    # Проверяем стек B
+    if [[ ${#stack_b[@]} -eq 8 ]]
+    then
+        local is_win=true
+        for ((i=0; i<8; i++))
+        do
+            if [[ ${stack_b[$i]} -ne ${win_sequence[$i]} ]]
+            then
+                is_win=false
+                break
+            fi
+        done
+        if [[ "$is_win" == "true" ]]
+        then
+            return 0
+        fi
+    fi
+    
+    # Проверяем стек C
+    if [[ ${#stack_c[@]} -eq 8 ]]
+    then
+        local is_win=true
+        for ((i=0; i<8; i++))
+        do
+            if [[ ${stack_c[$i]} -ne ${win_sequence[$i]} ]]
+            then
+                is_win=false
+                break
+            fi
+        done
+        if [[ "$is_win" == "true" ]]
+        then
+            return 0
+        fi
+    fi
+    
+    return 1
+}
+
+# Обработчик сигнала SIGINT
+handle_sigint() {
+    echo ""
+    echo "Для завершения работы введите 'q' или 'Q'"
+}
+
+# Устанавливаем обработчик SIGINT
+trap handle_sigint SIGINT
+
+# Основная функция
+main() {
+    # Инициализируем стеки
+    init_stacks
+    
+    # Основной цикл игры
+    while :
+    do
+        move_number+=1
+        
+        display_stacks
+        echo ""
+        
+        while :
+        do
+            echo "Ход № ${move_number} (откуда, куда): "
+            
+            read -r user_input
+            
+            if [[ "$user_input" =~ ^[qQ]$ ]] || [[ "$user_input" =~ ^[qQ][[:space:]]*$ ]]
+            then
+                exit 1
+            fi
+            
+            local normalized_input
+            normalized_input=$(echo "$user_input" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+            
+            if [[ ${#normalized_input} -ne 2 ]]
+            then
+                echo "Ошибка ввода! Введите два имени стеков (например: ab) или 'q' для выхода."
+                continue
+            fi
+            
+            local from_stack="${normalized_input:0:1}"
+            local to_stack="${normalized_input:1:1}"
+            
+            if ! is_valid_move "$from_stack" "$to_stack"
+            then
+                echo "Такое перемещение запрещено!"
+                continue
+            fi
+            
+            make_move "$from_stack" "$to_stack"
+            break  # Выходим из внутреннего цикла при успешном перемещении
+        done
+        
+        display_stacks
+        echo ""
+        
+        if check_win
+        then
+            echo "Поздравляю! Вы решили головоломку за ${move_number} ходов!"
+            exit 0
+        fi
+    done
+}
+
+# Запускаем игру
+main
+

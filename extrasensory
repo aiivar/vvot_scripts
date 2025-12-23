@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+
+# Цветовые коды для вывода
+RED='\033[31m'
+GREEN='\033[32m'
+RESET='\033[0m'
+
+# Счётчики для статистики
+declare -i step=0
+declare -i hit=0
+declare -i miss=0
+
+# Массив для хранения последних 10 загаданных чисел
+declare -a numbers
+
+while :
+do
+    step+=1
+    
+    random_number=${RANDOM: -1}
+    
+    while :
+    do
+        echo "Step: ${step}"
+        read -p "Please enter number from 0 to 9 (q - quit): " input
+        
+        if [[ "${input}" == "q" ]]
+        then
+            echo "Bye"
+            exit 0
+        fi
+        
+        case "${input}" in
+            [0-9])
+                break
+            ;;
+            *)
+                echo "Not valid input"
+                echo "Please repeat"
+            ;;
+        esac
+    done
+    
+    if [[ "${input}" == "${random_number}" ]]
+    then
+        echo "Hit! My number: ${random_number}"
+        hit+=1
+        number_string="${GREEN}${random_number}${RESET}"
+    else
+        echo "Miss! My number: ${random_number}"
+        miss+=1
+        number_string="${RED}${random_number}${RESET}"
+    fi
+    
+    numbers+=("${number_string}")
+    
+    if (( ${#numbers[@]} > 10 ))
+    then
+        numbers=("${numbers[@]: -10}")
+    fi
+    
+    total=$(( hit + miss ))
+    let hit_percent=hit*100/total
+    let miss_percent=100-hit_percent
+    
+    echo "Hit: ${hit_percent}% Miss: ${miss_percent}%"
+    echo -e "Numbers: ${numbers[@]}"
+done
+

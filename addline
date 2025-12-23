@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+
+# Функция для вывода справки
+usage() {
+    echo "Использование: $0 [--dir dir_path] dir_path"
+    echo "  --dir dir_path    Путь к каталогу для обработки"
+    echo ""
+    echo "Или позиционный аргумент:"
+    echo "  $0 dir_path"
+    exit 1
+}
+
+# Переменная для хранения пути к каталогу
+dir_path=""
+
+# Парсинг аргументов
+if [[ $# -eq 0 ]]
+then
+    echo "Ошибка: требуется указать путь к каталогу"
+    usage
+fi
+
+# Проверяем, используется ли именованный аргумент
+if [[ "$1" == "--dir" ]]
+then
+    # Именованный аргумент
+    if [[ -z "$2" ]]
+    then
+        echo "Ошибка: --dir требует значение"
+        usage
+    fi
+    dir_path="$2"
+else
+    # Позиционный аргумент
+    dir_path="$1"
+fi
+
+# Проверка существования каталога
+if [[ ! -d "$dir_path" ]]
+then
+    echo "Ошибка: '$dir_path' не является каталогом или не существует"
+    exit 1
+fi
+
+# Получаем логин пользователя
+user_name="${USER:-$(whoami)}"
+
+# Получаем текущую дату в формате ISO 8601
+# Используем date -I для ISO 8601 формата (YYYY-MM-DD)
+# Если date -I не поддерживается, используем date +%Y-%m-%d
+if date -I >/dev/null 2>&1
+then
+    current_date=$(date -I)
+else
+    current_date=$(date +%Y-%m-%d)
+fi
+
+# Формируем строку для добавления
+approval_line="Approved ${user_name} ${current_date}"
+
+# Получаем абсолютный путь к каталогу
+abs_dir_path=$(cd "$dir_path" && pwd)
+
+# Переходим в каталог для использования Filename Expansion
+cd "$abs_dir_path" || exit 1
+
+# Счетчик обработанных файлов
+declare -i processed_count=0
+
+# Используем for in с расширением имен файлов (Filename Expansion)
+# Обрабатываем только файлы .txt в текущем каталоге (без рекурсии)
+for file in *.txt
+do
+    # Проверяем, что файл существует (если нет файлов *.txt, то file будет равен "*.txt")
+    # и что это регулярный файл (не символьная ссылка)
+    if [[ ! -f "$file" ]] || [[ -L "$file" ]]
+    then
+        continue
+    fi
+    
+    # Создаем временный файл
+    temp_file=$(mktemp)
+    
+    # Записываем строку одобрения в начало временного файла
+    echo "$approval_line" > "$temp_file"
+    
+    # Добавляем содержимое исходного файла
+    cat "$file" >> "$temp_file"
+    
+    # Заменяем исходный файл временным
+    mv "$temp_file" "$file"
+    
+    if [[ $? -eq 0 ]]
+    then
+        echo "Обработан файл: $file"
+        processed_count+=1
+    else
+        echo "Ошибка при обработке файла: $file"
+    fi
+done
+
+echo ""
+echo "Обработано файлов: $processed_count"
+

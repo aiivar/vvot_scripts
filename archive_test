@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+
+# Переменная для каталога распаковки
+unpack_dir="."
+
+# Парсинг аргументов командной строки
+while getopts "o:" opt
+do
+    case "$opt" in
+        o)
+            unpack_dir="$OPTARG"
+            ;;
+        *)
+            echo "Использование: $0 [-o unpackdir]"
+            exit 1
+            ;;
+    esac
+done
+
+# Проверка существования каталога распаковки
+if [[ ! -d "$unpack_dir" ]]
+then
+    echo "Ошибка: каталог '$unpack_dir' не существует"
+    exit 1
+fi
+
+# Временный файл для архива
+temp_archive=$(mktemp)
+trap "rm -f '$temp_archive'" EXIT
+
+# Декодируем и распаковываем архив
+echo "Распаковка архива в '$unpack_dir'..."
+
+# Внедренный архив в base64
+ARCHIVE_DATA="
+H4sIADVVSmkAA+2XTW/TMBjHs0kDUY4Izj5y8mzHTtrDDh0UtWII2CYEpyoqqai0dqXNqp5QO8EBIYGEOHBDiC9QlRU2xsZXcL4HH4InTUVf1/aQhLH6Lzl+iR/bSfS3f8FZx646WauSe1ao2VooIoSYQqBubvg5YdzP/bKOqKCMcUENxhChXKeGhkg4yxnWXtWxKrAUq1CoQeFMQbd8fso4/qOgv/n/opUbl7VlTbtn5dD9LfQY9eS1aVcgMUjPIXn1L/MNmdze3uwVvYiPkK6OdFnqt1/P7RaxVS7v2Lhc2a3ZJauUs7WlZe1m+fe15sqlFwE8pNJZemDV07b11K6shrcPzPQ/JSP+NwjnGqoHu4zJWnD/6wQVnULRXqOmYXAzbupxbFJhcp6giZgw0UZmPbl5K515lMJ1y3EqeJJd15IPM8m76dvVFE/dWS/xGE+gLQjaeDItaMDjsX/9HhZVg65fDWmOWf73/DJy/lMB/hchrWdIC+7/oe+Ps/nCjs2wU3eCnAPeh8H5fPwHX97b/6nOFP9FIsV/C60h//dhMNB9YKb/B/jP9z+wCFH8F4VG+c8gAicoM5nBRFzx34XXkP9DOf3n8D8bPf+FSXV1/kch+d7dl6duQ57KI+S+lC15JI+RbCPZchvuK3ko27KDY/KDPHbfIejbcZtwPexGtKH7CZThRhOq3+XBYENL/uyO3ILyL6j98CLcN16U+9Z9LTvyK9xvQueBuVpYbQVRagL/03PB/1T5PxIp/l9oTeH/wPaBmf4n5jj/C8X/UYglJvI/p3EiFP5ffI3xf+Cn/2z/w+/mOP8Ldf5HIfkJiL7R5fKp/P8Z4P2g2/Ub8P1+/0/AZ/oO6rH/iVdRDK+kpKR07vUHTB9UjQAmAAA=
+"
+
+# Декодируем base64 в архив
+# Проверяем, какая версия base64 используется
+if echo "test" | base64 -D >/dev/null 2>&1
+then
+    # macOS версия base64
+    echo "$ARCHIVE_DATA" | base64 -D > "$temp_archive"
+else
+    # GNU версия base64 (Linux)
+    echo "$ARCHIVE_DATA" | base64 -d > "$temp_archive"
+fi
+
+# Распаковываем архив
+tar -xzf "$temp_archive" -C "$unpack_dir"
+
+if [[ $? -eq 0 ]]
+then
+    echo "Архив успешно распакован в '$unpack_dir'"
+else
+    echo "Ошибка при распаковке архива"
+    exit 1
+fi

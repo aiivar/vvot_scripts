@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+
+# Функция для генерации случайного 4-значного числа с неповторяющимися цифрами
+generate_secret_number() {
+    local digits=(0 1 2 3 4 5 6 7 8 9)
+    local secret=""
+    local i
+    local j
+    local temp
+    
+    for ((i=9; i>=1; i--))
+    do
+        j=$((RANDOM % (i + 1)))
+        temp=${digits[i]}
+        digits[i]=${digits[j]}
+        digits[j]=$temp
+    done
+    
+    # Если первая цифра 0, меняем местами с другой
+    if [[ ${digits[0]} -eq 0 ]]
+    then
+        for ((i=1; i<10; i++))
+        do
+            if [[ ${digits[i]} -ne 0 ]]
+            then
+                temp=${digits[0]}
+                digits[0]=${digits[i]}
+                digits[i]=$temp
+                break
+            fi
+        done
+    fi
+    
+    secret="${digits[0]}${digits[1]}${digits[2]}${digits[3]}"
+    echo "$secret"
+}
+
+# Функция для проверки корректности ввода
+validate_input() {
+    local input="$1"
+    
+    if [[ "${input}" == "q" ]] || [[ "${input}" == "Q" ]]
+    then
+        return 2  
+    fi
+    
+    # Проверяем, что это 4 цифры
+    if ! [[ "${input}" =~ ^[0-9]{4}$ ]]
+    then
+        return 1 
+    fi
+    
+    # Проверяем, что все цифры разные
+    local i
+    local j
+    for ((i=0; i<4; i++))
+    do
+        for ((j=i+1; j<4; j++))
+        do
+            if [[ "${input:i:1}" == "${input:j:1}" ]]
+            then
+                return 1  
+            fi
+        done
+    done
+    
+    return 0  
+}
+
+# Функция для подсчета быков и коров
+count_bulls_and_cows() {
+    local guess="$1"
+    local secret="$2"
+    local bulls=0
+    local cows=0
+    local i
+    local j
+    
+    local guess_used=(0 0 0 0)
+    local secret_used=(0 0 0 0)
+    
+    # Сначала подсчитываем быков (совпадение по позиции)
+    for ((i=0; i<4; i++))
+    do
+        if [[ "${guess:i:1}" == "${secret:i:1}" ]]
+        then
+            ((bulls++))
+            guess_used[i]=1
+            secret_used[i]=1
+        fi
+    done
+    
+    # Подсчитываем коров (цифра есть, но на другой позиции)
+    for ((i=0; i<4; i++))
+    do
+        # Пропускаем позиции, уже использованные как быки
+        if [[ ${guess_used[i]} -eq 1 ]]
+        then
+            continue
+        fi
+        
+        local guess_digit="${guess:i:1}"
+        
+        # Ищем эту цифру в secret на другой позиции
+        for ((j=0; j<4; j++))
+        do
+            if [[ ${secret_used[j]} -eq 1 ]]
+            then
+                continue
+            fi
+            
+            if [[ "${secret:j:1}" == "$guess_digit" ]]
+            then
+                ((cows++))
+                guess_used[i]=1
+                secret_used[j]=1
+                break
+            fi
+        done
+    done
+    
+    echo "$bulls $cows"
+}
+
+handle_sigint() {
+    echo ""
+    echo "Для завершения работы сценария введите символ 'q' или 'Q'"
+}
+
+# Устанавливаем обработчик сигнала SIGINT
+trap handle_sigint SIGINT
+
+# Генерируем загаданное число
+secret_number=$(generate_secret_number)
+
+# Выводим приветствие
+echo "********************************************************************************"
+echo "* Я загадал 4-значное число с неповторяющимися цифрами. На каждом ходу делайте *"
+echo "* попытку отгадать загаданное число. Попытка - это 4-значное число с           *"
+echo "* неповторяющимися цифрами.                                                    *"
+echo "********************************************************************************"
+echo ""
+
+# Массив для хранения истории ходов
+declare -a history
+
+# Счётчик попыток
+declare -i attempt=0
+
+while :
+do
+    ((attempt++))
+    
+    while :
+    do
+        echo -n "Попытка ${attempt}: "
+        read -r user_input
+        
+        validate_input "$user_input"
+        validation_result=$?
+        
+        if [[ $validation_result -eq 2 ]]
+        then
+            # Пользователь хочет выйти
+            exit 1
+        elif [[ $validation_result -eq 0 ]]
+        then
+            # Ввод корректен
+            break
+        else
+            # Некорректный ввод
+            echo "Ошибка: введите 4-значное число с неповторяющимися цифрами или 'q'/'Q' для выхода"
+        fi
+    done
+    
+    # Подсчитываем быков и коров
+    result=$(count_bulls_and_cows "$user_input" "$secret_number")
+    bulls=$(echo "$result" | cut -d' ' -f1)
+    cows=$(echo "$result" | cut -d' ' -f2)
+    
+    # Проверяем, угадано ли число (4 быка)
+    if [[ $bulls -eq 4 ]]
+    then
+        echo "Коров - ${cows} Быков - ${bulls}"
+        echo ""
+        echo "Поздравляю! Вы угадали загаданное число."
+        exit 0
+    fi
+    
+    echo "Коров - ${cows} Быков - ${bulls}"
+    echo ""
+    
+    history+=("${attempt}. ${user_input} (Коров - ${cows} Быков - ${bulls})")
+    
+    echo "История ходов:"
+    for ((i=0; i<${#history[@]}; i++))
+    do
+        echo "${history[i]}"
+    done
+    echo ""
+done
+
